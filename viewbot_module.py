@@ -586,11 +586,50 @@ async def viewbot_add_chat(request: Request, db: Session = Depends(get_db)):
     if not raw:
         return JSONResponse({"ok": False, "message": "Geçersiz hedef."}, status_code=400)
 
-    joined = 0
     resolved_id = None
     title = None
-    if auto_join:
-        joined, resolved_id, title = await join_target_with_active_accounts(raw)
+
+    # İlk olarak hızlıca hedefi çözümle (tek hesapla)
+    active = await get_active_vb_clients()
+    invite_match = re.search(r"(?:t\.me/\+|joinchat/)([A-Za-z0-9_-]+)", raw)
+    for acc, c in active[:5]:
+        try:
+            if invite_match:
+                res = await c(ImportChatInviteRequest(invite_match.group(1)))
+                if hasattr(res, "chats") and res.chats:
+                    ch = res.chats[0]
+                    cid = str(getattr(ch, "id", ""))
+                    if cid and not cid.startswith("-"):
+                        cid = f"-100{cid}" if getattr(ch, "megagroup", False) or getattr(ch, "broadcast", False) else f"-{cid}"
+                    resolved_id = cid
+                    title = getattr(ch, "title", None)
+                break
+            elif raw.startswith("@") or "t.me/" in raw:
+                uname = raw.split("t.me/")[-1].strip("/").split("?")[0]
+                ent = await c.get_entity(uname)
+                if auto_join:
+                    try:
+                        await c(JoinChannelRequest(ent))
+                    except UserAlreadyParticipantError:
+                        pass
+                    except Exception:
+                        pass
+                cid = str(ent.id)
+                if cid and not cid.startswith("-"):
+                    cid = f"-100{cid}" if getattr(ent, "megagroup", False) or getattr(ent, "broadcast", False) else f"-{cid}"
+                resolved_id = cid
+                title = getattr(ent, "title", uname)
+                break
+            else:
+                peer_key = int(raw) if raw.lstrip("-").isdigit() else raw
+                ent = await c.get_entity(peer_key)
+                resolved_id = raw
+                title = getattr(ent, "title", raw)
+                break
+        except UserAlreadyParticipantError:
+            break
+        except Exception:
+            continue
 
     target_id = resolved_id or raw
     existing = db.query(ViewBotChat).filter(ViewBotChat.target == target_id).first()
@@ -611,9 +650,19 @@ async def viewbot_add_chat(request: Request, db: Session = Depends(get_db)):
         db.commit()
 
     start_watcher_for_chat(existing)
+
+    if auto_join:
+        async def _bg_join_all():
+            vb_log(f"🚀 {existing.title} için tüm aktif hesapların katılımı başlatıldı...")
+            j_cnt, _, _ = await join_target_with_active_accounts(raw)
+            vb_log(f"✅ {existing.title} katılımı tamamlandı: {j_cnt} hesap katılmış/erişmiş durumda.")
+        asyncio.create_task(_bg_join_all())
+
     return JSONResponse({
         "ok": True,
-        "message": f"{joined} hesap erişti/katıldı ve izleme başlatıldı ({existing.title})."
+        "target": target_id,
+        "title": existing.title,
+        "message": f"İzleme başlatıldı ({existing.title}). Tüm aktif hesaplar arka planda gruba katılıyor!"
     })
 
 
