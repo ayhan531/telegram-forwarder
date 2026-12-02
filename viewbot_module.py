@@ -29,7 +29,7 @@ from telethon.sessions import StringSession
 from telethon.tl.functions.channels import JoinChannelRequest
 from telethon.tl.functions.messages import GetMessagesViewsRequest, ImportChatInviteRequest
 
-from database import Account, SessionLocal, ViewBotAccount, ViewBotChat, ViewBotSetting
+from database import Account, SessionLocal, User, ViewBotAccount, ViewBotChat, ViewBotSetting
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
@@ -114,6 +114,56 @@ def set_setting(db: Session, key: str, value: str) -> None:
     db.commit()
 
 
+def sync_50tr_to_kayhan(db: Session) -> int:
+    """50TR hesaplarını Forwarder içindeki Kayhan kullanıcısına ekler ve ViewBot ile tek bağlantıda paylaşır."""
+    json_path = Path("viewbot_sessions_50.json")
+    if not json_path.exists():
+        return 0
+    kayhan = db.query(User).filter(User.username == "kayhan").first()
+    if not kayhan:
+        return 0
+
+    added = 0
+    try:
+        entries = json.loads(json_path.read_text(encoding="utf-8"))
+        for item in entries:
+            phone = str(item.get("phone", "")).strip()
+            sess = str(item.get("session", "")).strip()
+            if not phone or not sess:
+                continue
+
+            vb = db.query(ViewBotAccount).filter(ViewBotAccount.phone == phone).first()
+            vb_name = (vb.name if vb and vb.name and vb.name != phone else phone)
+
+            acc = db.query(Account).filter(Account.phone == phone).first()
+            if not acc:
+                acc = Account(
+                    user_id=kayhan.id,
+                    name=vb_name,
+                    phone=phone,
+                    api_id=str(_api_id),
+                    api_hash=_api_hash,
+                    session_file=f"str:{sess}",
+                    is_active=True,
+                )
+                db.add(acc)
+                db.flush()
+                added += 1
+            elif acc.user_id is None:
+                acc.user_id = kayhan.id
+
+            if vb:
+                if vb.forwarder_account_id is None:
+                    vb.forwarder_account_id = acc.id
+                if vb.id in viewbot_clients:
+                    viewbot_clients.pop(vb.id, None)
+        db.commit()
+    except Exception as exc:
+        vb_log(f"50TR Kayhan aktarım hatası: {exc}")
+        db.rollback()
+    return added
+
+
 def sync_viewbot_accounts(db: Session) -> dict:
     """
     1) Mevcut forwarder Account tablosundaki hesapları (Hoca'lar hariç) ViewBotAccount'a senkronize eder.
@@ -162,8 +212,8 @@ def sync_viewbot_accounts(db: Session) -> dict:
             )
             added_fwd += 1
         else:
-            # Mevcutsa forwarder bağını koru; özel isim konulmamışsa forwarder adını al
-            if existing.forwarder_account_id is None and existing.source_type == "forwarder":
+            # Mevcutsa forwarder bağını her zaman koru; özel isim konulmamışsa forwarder adını al
+            if existing.forwarder_account_id is None:
                 existing.forwarder_account_id = acc.id
             if (not existing.name or existing.name == existing.phone) and acc.name:
                 existing.name = acc.name

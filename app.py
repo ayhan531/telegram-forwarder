@@ -131,6 +131,15 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(0.15)  # Telegram IP rate limitini ve TimeoutError'ı önler
 
     try:
+        from viewbot_module import sync_50tr_to_kayhan
+        with SessionLocal() as db:
+            _added_50_kayhan = sync_50tr_to_kayhan(db)
+            if _added_50_kayhan:
+                print(f"[System] ✅ {_added_50_kayhan} adet 50TR hesabı Kayhan'a aktarıldı.")
+    except Exception as e:
+        print(f"[System] ⚠️ 50TR Kayhan aktarım hatası: {e}")
+
+    try:
         with SessionLocal() as db:
             accounts = db.query(Account).filter(Account.is_active == True).all()
             print(f"[System] {len(accounts)} aktif hesap kademeli başlatılıyor...")
@@ -493,8 +502,10 @@ async def start_client(account: Account, _existing_client: TelegramClient = None
         print(f"[{account.name}] Mevcut bağlantı kullanılıyor (yeni giriş).")
     else:
         print(f"[{account.name}] Başlatılıyor...")
+        from telethon.sessions import StringSession as _StrSess
+        _sess_arg = _StrSess(account.session_file[4:]) if str(account.session_file).startswith("str:") else account.session_file
         client = TelegramClient(
-            account.session_file,
+            _sess_arg,
             int(account.api_id),
             account.api_hash,
             connection_retries=3,
@@ -527,6 +538,21 @@ async def start_client(account: Account, _existing_client: TelegramClient = None
             print(f"[{account.name}] Oturum geçersiz veya süresi dolmuş — atlanıyor (hesap silinmedi).")
             await client.disconnect()
             return
+
+        # Telefon numarası ile kayıtlıysa Telegram'daki gerçek adını otomatik al
+        if account.name and (account.name == account.phone or account.name.startswith("+")):
+            try:
+                _me = await client.get_me()
+                _tg_name = " ".join(filter(None, [getattr(_me, "first_name", ""), getattr(_me, "last_name", "")])).strip()
+                if _tg_name:
+                    with SessionLocal() as _ndb:
+                        _na = _ndb.query(Account).filter(Account.id == account.id).first()
+                        if _na:
+                            _na.name = _tg_name
+                            _ndb.commit()
+                    account.name = _tg_name
+            except Exception:
+                pass
 
     clients[account.id] = client
     print(f"[{account.name}] Aktif.")
