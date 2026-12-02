@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Görüntülenme Botu — Telegram Forwarder</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0a0a0f;
+      --surface: #12121a;
+      --surface2: #1a1a26;
+      --border: #2a2a3a;
+      --primary: #6366f1;
+      --primary-g: linear-gradient(135deg, #6366f1, #8b5cf6);
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --cyan: #06b6d4;
+      --text: #f1f5f9;
+      --muted: #64748b;
+    }
+    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding: 1.5rem; }
+    .wrap { max-width: 1280px; margin: 0 auto; }
+
+    /* Topbar */
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 1rem 1.4rem; margin-bottom: 1.25rem;
+    }
+    .brand { display: flex; align-items: center; gap: .75rem; }
+    .brand-icon {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, #06b6d4, #6366f1);
+      display: flex; align-items: center; justify-content: center; font-size: 1.3rem;
+    }
+    .brand-title { font-size: 1.15rem; font-weight: 800; }
+    .brand-sub { font-size: .75rem; color: var(--muted); }
+    .top-actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+
+    /* Stats */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .85rem; margin-bottom: 1.25rem;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 1.1rem;
+    }
+    .stat-label { font-size: .75rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+    .stat-val { font-size: 1.75rem; font-weight: 800; margin-top: .35rem; }
+    .stat-sub { font-size: .72rem; color: var(--muted); margin-top: .25rem; }
+
+    /* Layout */
+    .main-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 1.25rem; align-items: start; }
+    @media (max-width: 980px) { .main-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 1.25rem; margin-bottom: 1.25rem;
+    }
+    .card-title { font-size: 1rem; font-weight: 700; margin-bottom: .9rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
+
+    .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+    input, select {
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 10px;
+      padding: .6rem .85rem; color: white; font-size: .85rem; outline: none;
+    }
+    input:focus { border-color: var(--primary); }
+    .btn {
+      padding: .6rem 1rem; border-radius: 10px; border: none; font-size: .82rem; font-weight: 600;
+      cursor: pointer; transition: opacity .15s, transform .1s; display: inline-flex; align-items: center; gap: .4rem;
+    }
+    .btn:hover { opacity: .9; }
+    .btn:active { transform: scale(.98); }
+    .btn-primary { background: var(--primary-g); color: white; }
+    .btn-green { background: rgba(34,197,94,.18); color: #4ade80; border: 1px solid rgba(34,197,94,.35); }
+    .btn-red { background: rgba(239,68,68,.18); color: #fca5a5; border: 1px solid rgba(239,68,68,.35); }
+    .btn-amber { background: rgba(245,158,11,.18); color: #fbbf24; border: 1px solid rgba(245,158,11,.35); }
+    .btn-sec { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { padding: .35rem .65rem; font-size: .74rem; border-radius: 8px; }
+
+    .list-box { display: flex; flex-direction: column; gap: .55rem; max-height: 480px; overflow-y: auto; margin-top: .75rem; }
+    .item {
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 12px;
+      padding: .75rem .9rem; display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap;
+    }
+    .item.disabled-item { opacity: .55; }
+
+    .badge {
+      font-size: .68rem; font-weight: 700; padding: .15rem .45rem; border-radius: 6px;
+    }
+    .b-fwd { background: rgba(99,102,241,.2); color: #a5b4fc; border: 1px solid rgba(99,102,241,.35); }
+    .b-50 { background: rgba(6,182,212,.2); color: #67e8f9; border: 1px solid rgba(6,182,212,.35); }
+    .b-qr { background: rgba(168,85,247,.2); color: #d8b4fe; border: 1px solid rgba(168,85,247,.35); }
+    .b-conn { color: #4ade80; font-size: .72rem; font-weight: 600; }
+    .b-disc { color: #f87171; font-size: .72rem; font-weight: 600; }
+
+    /* Toggle switch */
+    .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0; background: #334155; border-radius: 22px; transition: .2s;
+    }
+    .slider:before {
+      position: absolute; content: ""; height: 16px; width: 16px; left: 3px; bottom: 3px;
+      background: white; border-radius: 50%; transition: .2s;
+    }
+    input:checked + .slider { background: #22c55e; }
+    input:checked + .slider:before { transform: translateX(18px); }
+
+    .log-box {
+      background: #07070b; border: 1px solid var(--border); border-radius: 10px;
+      padding: .75rem; font-family: monospace; font-size: .75rem; color: #94a3b8;
+      max-height: 220px; overflow-y: auto; line-height: 1.5;
+    }
+
+    .toast {
+      position: fixed; bottom: 1.25rem; right: 1.25rem; z-index: 9999;
+      background: #1e293b; border: 1px solid var(--border); color: white;
+      padding: .75rem 1.15rem; border-radius: 12px; font-size: .84rem; font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0,0,0,.5); display: none;
+    }
+
+    .qr-box { text-align: center; margin-top: .75rem; }
+    .qr-box img { background: white; padding: 8px; border-radius: 10px; max-width: 190px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-icon">👁️</div>
+      <div>
+        <div class="brand-title">Telegram Görüntülenme Botu</div>
+        <div class="brand-sub">İzole Motor • Forwarder kurallarını etkilemez • Hoca hesapları otomatik hariç tutulur</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="btnMasterToggle" class="btn btn-amber" onclick="toggleSystemRun()">⏳ Yükleniyor...</button>
+      <button class="btn btn-sec" onclick="syncAccountsNow()">🔄 Hesapları Senkronize Et</button>
+      <a href="/viewbot/logout" class="btn btn-red" style="text-decoration:none">Çıkış Yap</a>
+    </div>
+  </div>
+
+  <!-- STATS -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Bağlı & Aktif Hesap</div>
+      <div class="stat-val" id="s-conn" style="color:#4ade80">0</div>
+      <div class="stat-sub">Seçili: <span id="s-enabled">0</span> / Toplam: <span id="s-total">0</span></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">İzlenen Grup / Kanal</div>
+      <div class="stat-val" id="s-chats" style="color:#67e8f9">0</div>
+      <div class="stat-sub">Otomatik mesaj takibi</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">İşlenen Mesaj</div>
+      <div class="stat-val" id="s-msgs" style="color:#a5b4fc">0</div>
+      <div class="stat-sub">Son aktivite: <span id="s-last">—</span></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Artırılan Görüntülenme</div>
+      <div class="stat-val" id="s-views" style="color:#fbbf24">0</div>
+      <div class="stat-sub">Başarılı okuma/view isteği</div>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <!-- SOL KOLON: AYARLAR, GRUPLAR, LOGLAR -->
+    <div>
+      <!-- AYARLAR -->
+      <div class="card">
+        <div class="card-title">⚙️ Görüntülenme & Hız Ayarları</div>
+        <div class="row" style="margin-bottom:.65rem">
+          <div style="flex:1;min-width:130px">
+            <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.25rem">Mesaj Başına Hesap Limiti</label>
+            <input type="number" id="inp-limit" min="1" style="width:100%" placeholder="50">
+          </div>
+          <div style="flex:1;min-width:110px">
+            <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.25rem">Min Gecikme (sn)</label>
+            <input type="number" id="inp-min" step="0.1" min="0.1" style="width:100%" placeholder="0.5">
+          </div>
+          <div style="flex:1;min-width:110px">
+            <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.25rem">Max Gecikme (sn)</label>
+            <input type="number" id="inp-max" step="0.1" min="0.2" style="width:100%" placeholder="2.5">
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="saveSettings()" style="width:100%;justify-content:center">💾 Ayarları Kaydet</button>
+      </div>
+
+      <!-- GRUP / KANAL EKLEME -->
+      <div class="card">
+        <div class="card-title">📡 İzlenen Grup & Kanallar</div>
+        <div class="row" style="margin-bottom:.6rem">
+          <input type="text" id="chat-input" placeholder="https://t.me/+... veya @kanal veya -100..." style="flex:1">
+          <button class="btn btn-green" onclick="addChat()">➕ Katıl & İzle</button>
+        </div>
+        <label style="font-size:.75rem;color:var(--muted);display:flex;align-items:center;gap:.4rem;cursor:pointer">
+          <input type="checkbox" id="chk-auto-join" checked>
+          Seçili aktif hesapları bu gruba otomatik kat (zaten üyeyse atlar)
+        </label>
+        <div class="list-box" id="chat-list"></div>
+      </div>
+
+      <!-- CANLI LOGLAR -->
+      <div class="card">
+        <div class="card-title">📋 Canlı Görüntülenme Logları</div>
+        <div class="log-box" id="log-box">Yükleniyor...</div>
+      </div>
+    </div>
+
+    <!-- SAĞ KOLON: HESAPLAR YÖNETİMİ -->
+    <div>
+      <div class="card">
+        <div class="card-title">
+          <span>👥 Hesap Yönetimi (<span id="acc-title-count">0</span>)</span>
+          <div class="row">
+            <button class="btn btn-green btn-sm" onclick="bulkToggleAcc('enable', 'all')">Tümünü Aç</button>
+            <button class="btn btn-red btn-sm" onclick="bulkToggleAcc('disable', 'all')">Tümünü Kapat</button>
+            <button class="btn btn-sec btn-sm" onclick="bulkToggleAcc('enable', '50tr')">Sadece 50TR Aç</button>
+          </div>
+        </div>
+
+        <!-- ARAMA & FİLTRE -->
+        <div class="row" style="margin-bottom:.75rem">
+          <input type="text" id="acc-search" placeholder="🔍 İsim veya telefon ara..." oninput="renderAccounts()" style="flex:1">
+          <select id="acc-filter" onchange="renderAccounts()">
+            <option value="all">Tümü</option>
+            <option value="enabled">Sadece Seçili (Aktif)</option>
+            <option value="disabled">Devre Dışı Olanlar</option>
+            <option value="50tr">50TR Hesapları</option>
+            <option value="forwarder">Forwarder Hesapları</option>
+          </select>
+        </div>
+
+        <div class="list-box" id="acc-list" style="max-height:560px"></div>
+      </div>
+
+      <!-- YENİ HESAP EKLE (QR / STRING) -->
+      <div class="card">
+        <div class="card-title">➕ Görüntülenme Botuna Yeni Hesap Ekle</div>
+        <div class="row" style="margin-bottom:.75rem">
+          <button class="btn btn-primary btn-sm" onclick="startQR()">📷 QR Kod ile Ekle</button>
+        </div>
+        <div class="qr-box" id="qr-box"></div>
+        <div class="row" style="margin-top:.5rem">
+          <input type="text" id="sess-name" placeholder="İsim / Etiket (Opsiyonel)" style="flex:1;min-width:140px">
+          <input type="text" id="sess-str" placeholder="Telethon StringSession yapıştır..." style="flex:2;min-width:180px">
+          <button class="btn btn-green btn-sm" onclick="addSession()">Ekle</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let _isRunning = true;
+let _accounts = [];
+
+function showToast(msg, ok=true) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.borderColor = ok ? '#22c55e' : '#ef4444';
+  t.style.display = 'block';
+  setTimeout(() => { t.style.display = 'none'; }, 3200);
+}
+
+async function api(url, method='GET', body=null) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body !== null) opts.body = JSON.stringify(body);
+  const res = await fetch(url, opts);
+  if (res.status === 401) { window.location.href = '/login'; return {}; }
+  return res.json();
+}
+
+async function refresh() {
+  try {
+    const d = await api('/viewbot/api/status');
+    if (!d.ok) return;
+    _isRunning = d.is_running;
+    _accounts = d.accounts || [];
+
+    document.getElementById('s-conn').textContent = d.connected_accounts;
+    document.getElementById('s-enabled').textContent = d.enabled_accounts;
+    document.getElementById('s-total').textContent = d.total_accounts;
+    document.getElementById('s-chats').textContent = (d.chats || []).length;
+    document.getElementById('s-msgs').textContent = d.messages_processed;
+    document.getElementById('s-views').textContent = d.views_incremented;
+    document.getElementById('s-last').textContent = d.last_activity || '—';
+    document.getElementById('acc-title-count').textContent = _accounts.length;
+
+    const btn = document.getElementById('btnMasterToggle');
+    if (_isRunning) {
+      btn.className = 'btn btn-amber';
+      btn.textContent = '⏸️ Sistemi Durdur';
+    } else {
+      btn.className = 'btn btn-green';
+      btn.textContent = '▶️ Sistemi Başlat';
+    }
+
+    if (!document.getElementById('inp-limit').matches(':focus')) document.getElementById('inp-limit').value = d.view_limit;
+    if (!document.getElementById('inp-min').matches(':focus')) document.getElementById('inp-min').value = d.min_delay;
+    if (!document.getElementById('inp-max').matches(':focus')) document.getElementById('inp-max').value = d.max_delay;
+
+    renderChats(d.chats || []);
+    renderAccounts();
+
+    const lb = document.getElementById('log-box');
+    lb.innerHTML = (d.logs && d.logs.length)
+      ? d.logs.map(l => `<div>${escapeHtml(l)}</div>`).join('')
+      : '<div>Henüz log yok.</div>';
+    lb.scrollTop = lb.scrollHeight;
+  } catch (e) {}
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function renderChats(chats) {
+  const el = document.getElementById('chat-list');
+  if (!chats.length) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:.8rem;padding:.5rem">Henüz izlenen grup veya kanal yok.</div>';
+    return;
+  }
+  el.innerHTML = chats.map(c => `
+    <div class="item ${c.is_active ? '' : 'disabled-item'}">
+      <div>
+        <div style="font-weight:700;font-size:.86rem">${escapeHtml(c.title)}</div>
+        <div style="font-size:.72rem;color:var(--muted)">${escapeHtml(c.target)}</div>
+      </div>
+      <div class="row">
+        <button class="btn btn-sec btn-sm" onclick="boostNow('${escapeHtml(c.target)}', 5)">⚡ Son 5 Mesajı Kas</button>
+        <button class="btn ${c.is_active ? 'btn-amber' : 'btn-green'} btn-sm" onclick="toggleChat(${c.id})">${c.is_active ? '⏸' : '▶'}</button>
+        <button class="btn btn-red btn-sm" onclick="delChat('${escapeHtml(c.target)}')">🗑️</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderAccounts() {
+  const q = (document.getElementById('acc-search').value || '').toLowerCase();
+  const f = document.getElementById('acc-filter').value;
+  const el = document.getElementById('acc-list');
+
+  const filtered = _accounts.filter(a => {
+    const matchText = (a.name || '').toLowerCase().includes(q) || (a.phone || '').toLowerCase().includes(q);
+    if (!matchText) return false;
+    if (f === 'enabled') return a.is_enabled;
+    if (f === 'disabled') return !a.is_enabled;
+    if (f === '50tr') return a.source_type === '50tr';
+    if (f === 'forwarder') return a.source_type === 'forwarder';
+    return true;
+  });
+
+  if (!filtered.length) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:.8rem;padding:.5rem">Kriterlere uygun hesap bulunamadı.</div>';
+    return;
+  }
+
+  el.innerHTML = filtered.map(a => {
+    const badgeClass = a.source_type === 'forwarder' ? 'b-fwd' : (a.source_type === '50tr' ? 'b-50' : 'b-qr');
+    const badgeText = a.source_type === 'forwarder' ? 'Forwarder' : (a.source_type === '50tr' ? '50TR' : 'Eklenen');
+    const statusHtml = a.is_connected
+      ? '<span class="b-conn">● Bağlı</span>'
+      : '<span class="b-disc">○ Bağlanıyor / Pasif</span>';
+
+    return `
+      <div class="item ${a.is_enabled ? '' : 'disabled-item'}">
+        <div style="display:flex;align-items:center;gap:.65rem;flex:1;min-width:200px">
+          <label class="switch" title="Görüntülenmede kullan / çıkar">
+            <input type="checkbox" ${a.is_enabled ? 'checked' : ''} onchange="toggleAcc(${a.id})">
+            <span class="slider"></span>
+          </label>
+          <div>
+            <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap">
+              <b style="font-size:.85rem">${escapeHtml(a.name)}</b>
+              <span class="badge ${badgeClass}">${badgeText}</span>
+              ${statusHtml}
+            </div>
+            <div style="font-size:.72rem;color:var(--muted)">${escapeHtml(a.phone)}</div>
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn btn-sec btn-sm" onclick="renameAcc(${a.id}, '${escapeHtml(a.name).replace(/'/g, "\\'")}')">✏️ İsim</button>
+          ${!a.is_forwarder ? `<button class="btn btn-red btn-sm" onclick="deleteAcc(${a.id})" title="Listeden sil">🗑️</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function toggleSystemRun() {
+  const r = await api('/viewbot/api/settings', 'POST', { is_running: !_isRunning });
+  if (r.ok) { showToast(!_isRunning ? '▶️ Sistem başlatıldı' : '⏸️ Sistem durduruldu'); refresh(); }
+}
+
+async function saveSettings() {
+  const view_limit = parseInt(document.getElementById('inp-limit').value || '50', 10);
+  const min_delay = parseFloat(document.getElementById('inp-min').value || '0.5');
+  const max_delay = parseFloat(document.getElementById('inp-max').value || '2.5');
+  const r = await api('/viewbot/api/settings', 'POST', { view_limit, min_delay, max_delay });
+  showToast(r.message || 'Kaydedildi', !!r.ok);
+  refresh();
+}
+
+async function addChat() {
+  const target = document.getElementById('chat-input').value.trim();
+  const auto_join = document.getElementById('chk-auto-join').checked;
+  if (!target) return showToast('Lütfen grup/kanal girin', false);
+  showToast('İşlem yapılıyor, hesaplar gruba katılıyor...');
+  const r = await api('/viewbot/api/chats', 'POST', { target, auto_join });
+  showToast(r.message || 'Tamamlandı', !!r.ok);
+  if (r.ok) document.getElementById('chat-input').value = '';
+  refresh();
+}
+
+async function toggleChat(id) {
+  await api('/viewbot/api/chats/toggle', 'POST', { id });
+  refresh();
+}
+
+async function delChat(target) {
+  if (!confirm('Bu grubu izlemeden çıkarmak istediğinize emin misiniz?')) return;
+  await api('/viewbot/api/chats', 'DELETE', { target });
+  showToast('Grup çıkarıldı');
+  refresh();
+}
+
+async function boostNow(target, count) {
+  showToast('Görüntülenme gönderiliyor...');
+  const r = await api('/viewbot/api/boost', 'POST', { target, count });
+  showToast(r.message || 'Tamamlandı', !!r.ok);
+  refresh();
+}
+
+async function toggleAcc(id) {
+  const r = await api('/viewbot/api/accounts/toggle', 'POST', { id });
+  if (r.ok) {
+    showToast(r.is_enabled ? '✅ Hesap görüntülenmeye dahil edildi' : '⏸️ Hesap görüntülenmeden çıkarıldı');
+    refresh();
+  }
+}
+
+async function bulkToggleAcc(action, filter_type) {
+  const r = await api('/viewbot/api/accounts/bulk-toggle', 'POST', { action, filter_type });
+  if (r.ok) {
+    showToast(`${r.count} hesap güncellendi`);
+    refresh();
+  }
+}
+
+async function renameAcc(id, currentName) {
+  const name = prompt('Hesap için yeni isim girin:', currentName);
+  if (!name || !name.trim()) return;
+  const r = await api('/viewbot/api/accounts/rename', 'POST', { id, name: name.trim() });
+  if (r.ok) { showToast('✅ İsim güncellendi: ' + r.name); refresh(); }
+  else showToast(r.message || 'Hata', false);
+}
+
+async function deleteAcc(id) {
+  if (!confirm('Bu hesabı görüntülenme listesinden silmek istiyor musunuz?')) return;
+  const r = await api('/viewbot/api/accounts/' + id, 'DELETE');
+  showToast(r.message || 'Silindi', !!r.ok);
+  refresh();
+}
+
+async function syncAccountsNow() {
+  showToast('Senkronize ediliyor...');
+  const r = await api('/viewbot/api/accounts/sync', 'POST');
+  showToast(r.message || 'Senkronize edildi', !!r.ok);
+  refresh();
+}
+
+async function addSession() {
+  const name = document.getElementById('sess-name').value.trim();
+  const session = document.getElementById('sess-str').value.trim();
+  if (!session) return showToast('StringSession girin', false);
+  const r = await api('/viewbot/api/accounts/add-session', 'POST', { name, session });
+  showToast(r.message || 'Hata', !!r.ok);
+  if (r.ok) {
+    document.getElementById('sess-name').value = '';
+    document.getElementById('sess-str').value = '';
+  }
+  refresh();
+}
+
+async function startQR() {
+  const box = document.getElementById('qr-box');
+  box.innerHTML = '<div style="color:var(--muted);font-size:.8rem">QR kod oluşturuluyor...</div>';
+  const r = await api('/viewbot/api/qr/start', 'POST');
+  if (!r.qr_data_url) { box.innerHTML = 'QR oluşturulamadı.'; return; }
+  box.innerHTML = `<img src="${r.qr_data_url}" alt="QR"><div style="font-size:.75rem;color:var(--muted);margin-top:.4rem">Telegram → Ayarlar → Cihazlar → Masaüstü Cihaz Bağla</div>`;
+  const timer = setInterval(async () => {
+    const s = await api('/viewbot/api/qr/status?qr_id=' + encodeURIComponent(r.qr_id));
+    if (s.status === 'ok') {
+      clearInterval(timer);
+      box.innerHTML = '';
+      showToast('✅ Hesap eklendi: ' + (s.name || s.phone));
+      refresh();
+    } else if (s.status === 'error') {
+      clearInterval(timer);
+      box.innerHTML = '';
+      showToast('❌ ' + (s.error || 'QR zaman aşımı'), false);
+    }
+  }, 2000);
+}
+
+refresh();
+setInterval(refresh, 4000);
+</script>
+</body>
+</html>

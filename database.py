@@ -176,6 +176,36 @@ class TrackedGroupMember(Base):
     group = relationship("TrackedGroup", back_populates="members")
 
 
+# ── GÖRÜNTÜLENME BOTU TABLOLARI (Tamamen İzole) ──
+class ViewBotAccount(Base):
+    __tablename__ = "viewbot_accounts"
+    id                   = Column(Integer, primary_key=True, index=True)
+    forwarder_account_id = Column(Integer, nullable=True, index=True)  # Mevcut forwarder Account.id (varsa)
+    phone                = Column(String, unique=True, index=True)
+    name                 = Column(String, nullable=True)               # Kullanıcı ismi / etiketi
+    session_string       = Column(String, nullable=True)               # StringSession (50TR / QR / Manual)
+    user_id_tg           = Column(String, nullable=True)
+    is_enabled           = Column(Boolean, default=True)               # Görüntülenme için kullanılsın mı?
+    source_type          = Column(String, default="manual")            # forwarder / 50tr / qr / manual
+    created_at           = Column(String, default=lambda: datetime.datetime.utcnow().isoformat())
+
+
+class ViewBotChat(Base):
+    __tablename__ = "viewbot_chats"
+    id         = Column(Integer, primary_key=True, index=True)
+    target     = Column(String, unique=True, index=True)               # -100... veya @username
+    title      = Column(String, nullable=True)
+    raw_input  = Column(String, nullable=True)
+    is_active  = Column(Boolean, default=True)
+    created_at = Column(String, default=lambda: datetime.datetime.utcnow().isoformat())
+
+
+class ViewBotSetting(Base):
+    __tablename__ = "viewbot_settings"
+    key   = Column(String, primary_key=True)
+    value = Column(String)
+
+
 def init_db():
     # ── Tabloları oluştur ──
     Base.metadata.create_all(bind=engine)

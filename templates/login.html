@@ -219,6 +219,31 @@
     </form>
   </div>
 
+  <!-- GÖRÜNTÜLENME BOTU GİRİŞİ -->
+  <div style="margin-top:1.4rem; padding-top:1.2rem; border-top:1px solid var(--border);">
+    <div class="user-tile" id="tile-viewbot" onclick="selectViewBot()" style="border-color:rgba(6,182,212,.4); background:rgba(6,182,212,.06); margin-bottom:0;">
+      <div class="user-avatar" style="background:linear-gradient(135deg, #06b6d4, #3b82f6);">👁️</div>
+      <div>
+        <div class="user-name" style="color:#67e8f9;">Görüntülenme Botu</div>
+        <div class="user-uname">Otomatik Görüntülenme Kontrol Paneli</div>
+      </div>
+      <div class="arrow-icon" style="opacity:1; color:#67e8f9;">→</div>
+    </div>
+
+    <div id="viewbotPassSection" style="display:none; margin-top:.85rem; animation: fadeUp .3s ease both;">
+      <form method="POST" action="/viewbot/login" autocomplete="off" style="display:block">
+        <div class="field" style="margin-bottom:.85rem">
+          <input type="password" name="password" id="viewbotPasswordField"
+                 placeholder="Görüntülenme Botu Şifresi..." required autocomplete="new-password"
+                 style="width:100%; background:var(--surface2); border:1px solid #06b6d4; border-radius:12px; padding:.85rem 1rem; color:white; outline:none; font-size:.95rem;">
+        </div>
+        <button type="submit" style="width:100%; padding:.9rem; border-radius:12px; font-size:.95rem; font-weight:700; border:none; cursor:pointer; color:white; background:linear-gradient(135deg, #06b6d4, #3b82f6);">
+          👁️ Görüntülenme Botuna Giriş Yap
+        </button>
+      </form>
+    </div>
+  </div>
+
   {% if error %}
   <div class="error-msg" style="margin-top:1.5rem">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -246,7 +271,24 @@ function selectUser(username, display) {
   pwdField.value = '';
   document.getElementById('selectedUserLabel').innerText = display + " için şifre girin";
   document.getElementById('passSection').style.display = 'block';
+  const vbSec = document.getElementById('viewbotPassSection');
+  if (vbSec) vbSec.style.display = 'none';
   setTimeout(() => pwdField.focus(), 50);
+}
+
+function selectViewBot() {
+  document.querySelectorAll('.user-tile').forEach(t => {
+    if (t.id !== 'tile-viewbot') {
+      t.style.borderColor = 'var(--border)';
+      t.style.background = 'var(--surface2)';
+    }
+  });
+  document.getElementById('passSection').style.display = 'none';
+  const vbSec = document.getElementById('viewbotPassSection');
+  vbSec.style.display = 'block';
+  const vbPwd = document.getElementById('viewbotPasswordField');
+  vbPwd.value = '';
+  setTimeout(() => vbPwd.focus(), 50);
 }
 </script>
 </body>

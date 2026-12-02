@@ -138,6 +138,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[System] Hesap başlatma hatası: {e}")
 
+    # ── GÖRÜNTÜLENME BOTU MOTORU (İzole) ──
+    try:
+        from viewbot_module import start_viewbot_engine
+        _vb_api_id = int(os.environ.get("API_ID", "37347062"))
+        _vb_api_hash = os.environ.get("API_HASH", "9bc48bc153c6c5351cc2aa7335851695")
+        await start_viewbot_engine(clients, _vb_api_id, _vb_api_hash)
+    except Exception as e:
+        print(f"[System] ⚠️ Görüntülenme botu başlatma hatası: {e}")
+
 
     yield  # Uygulama burada çalışır
 
@@ -155,6 +164,9 @@ _DATA_DIR = os.environ.get("DATA_DIR", ".")
 app.add_middleware(SessionMiddleware, secret_key=_SECRET, max_age=86400 * 7)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
+
+from viewbot_module import router as viewbot_router
+app.include_router(viewbot_router)
 
 # Global clients dict: account_id -> TelegramClient
 clients = {}
