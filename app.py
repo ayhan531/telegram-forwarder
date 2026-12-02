@@ -575,13 +575,23 @@ async def start_client(account: Account, _existing_client: TelegramClient = None
 
         asyncio.create_task(_cache_dialogs())
 
-    # ── Geçmiş mesajları eşleştir (reaksiyon iletimi için — kademeli başlat) ──
-    async def _delayed_backfill():
-        await asyncio.sleep(60 + (account.id % 90))
-        await backfill_mappings(client, account)
+    # ── Geçmiş mesajları eşleştir (sadece kuralı/reaksiyonu olan hesaplarda) ──
+    _has_rules_or_reacts = True
+    try:
+        with SessionLocal() as _rdb:
+            _rc = _rdb.query(Rule).filter(Rule.account_id == account.id, Rule.is_active == True).count()
+            _trc = _rdb.query(TeacherReaction).filter(TeacherReaction.account_id == account.id).count()
+            _has_rules_or_reacts = (_rc > 0 or _trc > 0)
+    except Exception:
+        pass
 
-    asyncio.create_task(_delayed_backfill())
-    asyncio.create_task(reaction_poll_loop(client, account, interval=20))
+    if _has_rules_or_reacts:
+        async def _delayed_backfill():
+            await asyncio.sleep(60 + (account.id % 90))
+            await backfill_mappings(client, account)
+
+        asyncio.create_task(_delayed_backfill())
+        asyncio.create_task(reaction_poll_loop(client, account, interval=20))
 
     @client.on(events.NewMessage)
     async def message_handler(event):

@@ -322,11 +322,44 @@ async def get_active_vb_clients() -> list[tuple[ViewBotAccount, TelegramClient]]
     return active
 
 
-async def boost_view_single(client: TelegramClient, label: str, chat_id: int | str, msg_id: int, min_d: float, max_d: float) -> None:
+async def boost_view_single(
+    client: TelegramClient,
+    label: str,
+    chat_id: int | str,
+    msg_id: int,
+    min_d: float,
+    max_d: float,
+    raw_input: Optional[str] = None,
+) -> bool:
     await asyncio.sleep(random.uniform(max(0.1, min_d), max(0.2, max_d)))
     try:
+        if not client.is_connected():
+            try:
+                await asyncio.wait_for(client.connect(), timeout=10)
+            except Exception:
+                return False
+
         peer_key = int(chat_id) if str(chat_id).lstrip("-").isdigit() else chat_id
-        ent = await client.get_input_entity(peer_key)
+        try:
+            ent = await client.get_input_entity(peer_key)
+        except Exception:
+            # Hesap henüz bu kanalı cache'lemediyse raw_input (örn: https://t.me/ketumhane) üzerinden bul + katıl
+            if raw_input:
+                uname = raw_input.split("t.me/")[-1].strip("/").split("?")[0] if "t.me/" in raw_input else raw_input.lstrip("@")
+                if uname and not uname.startswith("+"):
+                    ent_full = await client.get_entity(uname)
+                    try:
+                        await client(JoinChannelRequest(ent_full))
+                    except UserAlreadyParticipantError:
+                        pass
+                    except Exception:
+                        pass
+                    ent = await client.get_input_entity(ent_full)
+                else:
+                    raise
+            else:
+                raise
+
         await client(GetMessagesViewsRequest(peer=ent, id=[msg_id], increment=True))
         try:
             await client.send_read_acknowledge(ent, max_id=msg_id)
@@ -334,14 +367,15 @@ async def boost_view_single(client: TelegramClient, label: str, chat_id: int | s
             pass
         viewbot_stats["views_incremented"] += 1
         viewbot_stats["last_activity"] = datetime.datetime.now().strftime("%H:%M:%S")
+        return True
     except FloodWaitError as fw:
         vb_log(f"[{label}] FloodWait {fw.seconds}sn (atlandı)")
-    except Exception as exc:
-        # Forwarder client'ı olsa bile hatayı yut, asla forwarder'ı etkileme!
-        _ = exc
+        return False
+    except Exception:
+        return False
 
 
-async def boost_message_across_accounts(chat_id: int | str, msg_id: int) -> None:
+async def boost_message_across_accounts(chat_id: int | str, msg_id: int, raw_input: Optional[str] = None) -> None:
     with SessionLocal() as db:
         if get_setting(db, "is_running", "1") != "1":
             return
@@ -351,6 +385,7 @@ async def boost_message_across_accounts(chat_id: int | str, msg_id: int) -> None
 
     active = await get_active_vb_clients()
     if not active:
+        vb_log(f"⚠️ Mesaj #{msg_id} için bağlı aktif hesap yok!")
         return
 
     random.shuffle(active)
@@ -359,36 +394,59 @@ async def boost_message_across_accounts(chat_id: int | str, msg_id: int) -> None
     vb_log(f"👁️ Hedef {chat_id} | Mesaj #{msg_id} için {len(selected)} hesap ile görüntülenme atılıyor...")
 
     tasks = [
-        boost_view_single(c, acc.name or acc.phone, chat_id, msg_id, min_d, max_d)
+        boost_view_single(c, acc.name or acc.phone, chat_id, msg_id, min_d, max_d, raw_input=raw_input)
         for acc, c in selected
     ]
-    await asyncio.gather(*tasks, return_exceptions=True)
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    ok_cnt = sum(1 for r in results if r is True)
+    vb_log(f"✅ Mesaj #{msg_id} tamamlandı: {ok_cnt}/{len(selected)} hesap görüntülenme attı.")
+
+
+async def _pick_watcher_client(chat_key, raw_input: Optional[str] = None):
+    """Aktif bağlı hesaplardan gruba erişebilen sağlam bir gözlemci (watcher) seçer."""
+    active = await get_active_vb_clients()
+    for acc, c in active:
+        try:
+            if not c.is_connected():
+                continue
+            try:
+                ent = await c.get_entity(chat_key)
+                return acc, c, ent
+            except Exception:
+                if raw_input and "t.me/" in raw_input and "+" not in raw_input:
+                    uname = raw_input.split("t.me/")[-1].strip("/").split("?")[0]
+                    ent = await c.get_entity(uname)
+                    return acc, c, ent
+        except Exception:
+            continue
+    return None, None, None
 
 
 async def poll_viewbot_chat(chat_id_db: int, target: str) -> None:
     chat_key = int(target) if str(target).lstrip("-").isdigit() else target
     watcher_client = None
     entity = None
+    watcher_name = "?"
+    raw_input = None
 
-    # Önce izole client'lardan veya forwarder client'larından erişebilen birini bul
-    for _ in range(3):
-        active = await get_active_vb_clients()
-        for acc, c in active:
-            try:
-                entity = await c.get_entity(chat_key)
-                watcher_client = c
-                title = getattr(entity, "title", None)
-                if title:
-                    with SessionLocal() as db:
-                        row = db.query(ViewBotChat).filter(ViewBotChat.id == chat_id_db).first()
-                        if row and (not row.title or row.title == row.target):
-                            row.title = title
-                            db.commit()
-                vb_log(f"📡 İzleme başladı: {title or target} (Gözlemci: {acc.name or acc.phone})")
-                break
-            except Exception:
-                continue
-        if watcher_client and entity:
+    with SessionLocal() as db:
+        r0 = db.query(ViewBotChat).filter(ViewBotChat.id == chat_id_db).first()
+        raw_input = r0.raw_input if r0 else None
+
+    for _ in range(5):
+        acc, c, ent = await _pick_watcher_client(chat_key, raw_input=raw_input)
+        if c and ent:
+            watcher_client = c
+            entity = ent
+            watcher_name = acc.name or acc.phone
+            title = getattr(entity, "title", None)
+            if title:
+                with SessionLocal() as db:
+                    row = db.query(ViewBotChat).filter(ViewBotChat.id == chat_id_db).first()
+                    if row and (not row.title or row.title == row.target):
+                        row.title = title
+                        db.commit()
+            vb_log(f"📡 İzleme başladı: {title or target} (Gözlemci: {watcher_name})")
             break
         await asyncio.sleep(5)
 
@@ -397,12 +455,17 @@ async def poll_viewbot_chat(chat_id_db: int, target: str) -> None:
         return
 
     seen_ids: set[int] = set()
+    last_seen_id: int = 0
     try:
-        for m in await watcher_client.get_messages(entity, limit=5):
+        init_msgs = await watcher_client.get_messages(entity, limit=10)
+        for m in init_msgs:
             seen_ids.add(m.id)
+            if m.id > last_seen_id:
+                last_seen_id = m.id
     except Exception:
         pass
 
+    err_streak = 0
     while True:
         await asyncio.sleep(5)
         try:
@@ -410,19 +473,37 @@ async def poll_viewbot_chat(chat_id_db: int, target: str) -> None:
                 row = db.query(ViewBotChat).filter(ViewBotChat.id == chat_id_db).first()
                 if not row:
                     break
+                raw_input = row.raw_input
                 if not row.is_active or get_setting(db, "is_running", "1") != "1":
                     continue
 
-            msgs = await watcher_client.get_messages(entity, limit=5)
+            # Gözlemci düştüyse veya ardışık hata verdiyse hemen başka bir aktif hesaba geç (Failover!)
+            if not watcher_client or not watcher_client.is_connected() or err_streak >= 2:
+                acc_new, c_new, ent_new = await _pick_watcher_client(chat_key, raw_input=raw_input)
+                if c_new and ent_new:
+                    watcher_client = c_new
+                    entity = ent_new
+                    watcher_name = acc_new.name or acc_new.phone
+                    err_streak = 0
+                    vb_log(f"🔄 Gözlemci değişti ({target}): Yeni gözlemci {watcher_name}")
+                else:
+                    await asyncio.sleep(5)
+                    continue
+
+            msgs = await watcher_client.get_messages(entity, limit=20)
+            err_streak = 0
             for m in reversed(msgs):
-                if m.id not in seen_ids:
+                if m.id > last_seen_id and m.id not in seen_ids:
                     seen_ids.add(m.id)
-                    asyncio.create_task(boost_message_across_accounts(chat_key, m.id))
+                    if m.id > last_seen_id:
+                        last_seen_id = m.id
+                    asyncio.create_task(boost_message_across_accounts(chat_key, m.id, raw_input=raw_input))
         except asyncio.CancelledError:
             break
         except Exception as exc:
-            vb_log(f"Poll hatası ({target}): {exc}")
-            await asyncio.sleep(5)
+            err_streak += 1
+            vb_log(f"⚠️ Poll hatası ({target} / {watcher_name}): {exc}")
+            await asyncio.sleep(3)
 
 
 def start_watcher_for_chat(chat_row: ViewBotChat) -> None:
@@ -514,6 +595,38 @@ async def start_viewbot_engine(forwarder_clients_ref: dict, api_id: int, api_has
             active_chats = db2.query(ViewBotChat).filter(ViewBotChat.is_active == True).all()
             for ch in active_chats:
                 start_watcher_for_chat(ch)
+
+        # Watchdog: kopan bağlantıları ve duran watcher'ları her 60sn'de bir toparlar
+        while True:
+            await asyncio.sleep(60)
+            try:
+                reconnected = 0
+                for acc_id, fc in list(_forwarder_clients.items()):
+                    if fc and not fc.is_connected():
+                        try:
+                            await asyncio.wait_for(fc.connect(), timeout=12)
+                            if fc.is_connected():
+                                reconnected += 1
+                        except Exception:
+                            pass
+                for vid, vc in list(viewbot_clients.items()):
+                    if vc and not vc.is_connected():
+                        try:
+                            await asyncio.wait_for(vc.connect(), timeout=12)
+                            if vc.is_connected():
+                                reconnected += 1
+                        except Exception:
+                            pass
+                if reconnected:
+                    vb_log(f"♻️ Watchdog: {reconnected} kopan hesap yeniden bağlandı.")
+
+                with SessionLocal() as db3:
+                    for ch in db3.query(ViewBotChat).filter(ViewBotChat.is_active == True).all():
+                        t = str(ch.target)
+                        if t not in viewbot_watchers or viewbot_watchers[t].done():
+                            start_watcher_for_chat(ch)
+            except Exception:
+                pass
 
     asyncio.create_task(_bg_boot())
 

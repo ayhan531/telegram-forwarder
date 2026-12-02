@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 gunicorn
-telethon
+telethon>=1.46.0
 SQLAlchemy
 python-dotenv
 qrcode
